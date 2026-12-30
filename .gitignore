@@ -1,0 +1,16 @@
+.env
+.venv/
+env/
+__pycache__/
+*.pyc
+.cache/
+.pytest_cache/
+.vscode/
+.DS_Store
+*.egg-info/
+registry_all/
+selected_tools.json
+selection_report.json
+traces/
+answers*.json
+code/

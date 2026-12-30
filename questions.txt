@@ -1,0 +1,7 @@
+# Demo questions for the graph agent. One per line; lines starting with # are ignored.
+What is the shortest route by distance from Chennai to Lisbon, and how many km is it?
+If capacity is the number of airlines on each route, what is the maximum flow from Chennai to Lisbon and where is the bottleneck?
+In the karate club, how many members are within two hops of the club's instructor?
+In Les Miserables, take only Valjean and the characters directly linked to him. Inside that group, what is the strongest-weighted shortest path from Valjean to Javert?
+Which courses must be taken, directly or indirectly, before Operating Systems?
+What is the population of Chennai?

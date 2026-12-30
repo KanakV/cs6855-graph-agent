@@ -1,0 +1,30 @@
+How many non-stop routes does the airport network have?
+Which airport has the most non-stop routes, counting arrivals and departures?
+What is the fewest number of flights needed to get from Chennai to Lisbon?
+What is the shortest route by distance from Chennai to New York JFK?
+What are the top 5 airports by PageRank?
+Which 5 airports, other than Chennai itself, are most relevant to Chennai?
+Can every airport in the network reach every other airport by some sequence of flights?
+Who are the top 3 brokers between groups in the karate club?
+Which members of the karate club would split it into disconnected parts if they left?
+How many members are in the largest group of the karate club in which everyone is friends with everyone else?
+How many independent friendship chains, sharing no friendship, connect the instructor and the administrator?
+What is the Jaccard similarity of Valjean's and Javert's connections?
+Give an order in which all the courses can be taken.
+What is the largest number of students who can each be assigned a different project?
+Which German airport has the most routes to other German airports?
+What is the total distance of the shortest network of routes connecting all Indian airports?
+Among the karate instructor's friends, who has the most connections within the instructor's circle?
+Within the United States, which airport lies on the most shortest routes between other US airports?
+When Girvan–Newman first splits the karate club into two groups, who is the most influential member of the larger group by PageRank?
+What is the average clustering coefficient of the karate club's densest core?
+Apart from Valjean, who is the key broker in Valjean's immediate circle?
+How many triangles are there in Javert's immediate circle?
+Which has the higher closeness centrality, Delhi or Mumbai, and by how much?
+Which node is the most important?
+What's the shortest route from Paris to Tokyo?
+How close are Marius and Cosette?
+What is the cheapest fare from Chennai to Delhi?
+Which airline flies the most routes from Delhi?
+Which flights go from Chennai to Singapore next Tuesday?
+Is the karate network planar?

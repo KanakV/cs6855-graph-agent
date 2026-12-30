@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graph Agent Visualizer</title>
+<style>
+:root {
+  --bg: #0b1020; --panel: #121a2e; --panel-2: #0e1528; --line: #24304d; --text: #e6ebf5; --muted: #8e9bb8;
+  --accent: #4c8dff; --accent-soft: rgba(76,141,255,.16); --agent: #a78bfa; --cond: #f5b942; --tool: #38bdf8;
+  --start: #34d399; --end: #fb7185; --ok: #34d399; --err: #f87171; --path: #fbbf24; --cut: #f87171;
+  --edge: #3a4769; --node: #5b6b91;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6fb; --panel: #ffffff; --panel-2: #f7f9fd; --line: #dde3ef; --text: #172036; --muted: #5d6a85;
+    --accent: #2f6fe4; --accent-soft: rgba(47,111,228,.10); --agent: #7c5cf0; --cond: #c98a0b; --tool: #0b8fc7;
+    --start: #0f9f6e; --end: #e0405e; --ok: #0f9f6e; --err: #d93a3a; --path: #d48806; --cut: #d93a3a;
+    --edge: #c4cddd; --node: #8a97b2;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, select, input, textarea { font: inherit; color: inherit; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 16px; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+header h1 { margin: 0; font-size: 19px; letter-spacing: .2px; }
+header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; background: var(--panel-2); white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.ok { background: var(--ok); } .dot.busy { background: var(--cond); animation: pulse 1s infinite; } .dot.err { background: var(--err); }
+@keyframes pulse { 50% { opacity: .3; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 14px; min-width: 0; }
+.panel h2 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tag { font: 600 10px/1 var(--mono); letter-spacing: .6px; text-transform: uppercase; padding: 4px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
+.label { font: 600 11px/1 var(--mono); letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.query { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: stretch; }
+textarea { width: 100%; min-height: 64px; resize: vertical; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); }
+.actions { display: flex; flex-direction: column; gap: 8px; min-width: 190px; }
+.btn { border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.chip { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip:hover { border-color: var(--accent); }
+.chip b { color: var(--ok); font-weight: 600; }
+select, input[type=text] { border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 6px 8px; max-width: 100%; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; }
+.grid > .panel { margin-top: 14px; }
+@media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } .query { grid-template-columns: 1fr; } .actions { flex-direction: row; flex-wrap: wrap; } }
+.controls { display: flex; gap: 6px; align-items: center; margin-left: auto; flex-wrap: wrap; }
+.icon { width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; }
+.stepno { font: 12px var(--mono); padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--accent); }
+svg { display: block; width: 100%; height: auto; }
+.caption { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); }
+.caption strong { display: block; }
+/* topology */
+.tnode rect, .tnode circle, .tnode polygon { fill: var(--panel-2); stroke-width: 1.6; transition: all .25s; }
+.tnode text { fill: var(--text); font-size: 12px; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.tnode .sub { fill: var(--muted); font-size: 9.5px; }
+.tnode.start circle { stroke: var(--start); } .tnode.end circle { stroke: var(--end); }
+.tnode.agent rect { stroke: var(--agent); } .tnode.cond polygon { stroke: var(--cond); } .tnode.tool rect { stroke: var(--tool); }
+.tnode.visited rect, .tnode.visited circle, .tnode.visited polygon { fill: var(--accent-soft); }
+.tnode.active rect, .tnode.active circle, .tnode.active polygon { stroke-width: 3; filter: drop-shadow(0 0 7px var(--accent)); fill: var(--accent-soft); }
+.tnode.errored rect { stroke: var(--err); filter: drop-shadow(0 0 7px var(--err)); }
+.tnode.unused { opacity: .45; }
+.count { fill: var(--accent); font: 700 10px var(--mono); }
+.tedge { fill: none; stroke: var(--edge); stroke-width: 1.4; transition: stroke .25s; }
+.tedge.back { stroke-dasharray: 4 4; }
+.tedge.active { stroke: var(--accent); stroke-width: 2.6; stroke-dasharray: 8 6; animation: flow .7s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -14; } }
+.elabel { fill: var(--muted); font: 9.5px var(--mono); }
+/* inspector */
+.tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+.tab { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
+.tab.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+pre.json { margin: 0 0 12px; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.5 var(--mono); max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.k { color: var(--accent); } .s { color: var(--ok); } .n { color: var(--path); } .b { color: var(--agent); }
+.msg { border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--panel-2); }
+.msg.human { border-left-color: var(--start); } .msg.ai { border-left-color: var(--agent); } .msg.tool { border-left-color: var(--tool); } .msg.latest { box-shadow: 0 0 0 1px var(--accent); }
+.msg .role { font: 600 11px var(--mono); text-transform: uppercase; color: var(--muted); }
+.msg pre { margin: 6px 0 0; font: 11.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
+.scroll { max-height: 560px; overflow: auto; }
+ol.timeline { list-style: none; margin: 0; padding: 0; }
+ol.timeline li { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 7px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+ol.timeline li:hover { border-color: var(--line); }
+ol.timeline li.on { background: var(--accent-soft); border-color: var(--accent); }
+ol.timeline li.future { opacity: .5; }
+.num { font: 11px var(--mono); color: var(--muted); padding-top: 2px; }
+.ttl { font-weight: 600; } .ttl.err { color: var(--err); }
+.sub2 { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+code { font: 12px var(--mono); }
+/* data graph */
+.gedge { stroke: var(--edge); stroke-width: 1; opacity: .7; }
+.gedge.near { stroke: var(--node); opacity: 1; }
+.gedge.path { stroke: var(--path); stroke-width: 3.2; opacity: 1; }
+.gedge.cut { stroke: var(--cut); stroke-width: 2.6; stroke-dasharray: 6 4; opacity: 1; }
+.gnode { fill: var(--node); stroke: var(--panel); stroke-width: 1.2; }
+.gnode.touched { fill: var(--tool); }
+.gnode.end { fill: var(--path); stroke: var(--text); stroke-width: 1.5; }
+.glabel { fill: var(--text); font-size: 10px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; pointer-events: none; }
+.glabel.dim { fill: var(--muted); font-size: 8.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.legend i.line { width: 18px; height: 3px; border-radius: 2px; vertical-align: 2px; }
+.answer { font-size: 15px; }
+.answer.pending { color: var(--muted); font-style: italic; font-size: 14px; }
+.notice { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); margin-top: 10px; }
+.notice.err { border-color: var(--err); color: var(--err); }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: rot .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+@keyframes rot { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Graph Agent Visualizer</h1>
+      <p>CS6855 Group 12 · LangGraph agent ⇄ graph tools, step by step</p>
+    </div>
+    <div class="badges">
+      <span class="badge"><span class="dot ok"></span><span id="b-model">model</span></span>
+      <span class="badge"><span class="dot ok"></span><span id="b-tools">tools</span></span>
+      <span class="badge"><span class="dot" id="b-dot"></span><span id="b-status">Loading…</span></span>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="query">
+      <div>
+        <p class="label">Question</p>
+        <textarea id="q" placeholder="Ask a question about one of the graphs…"></textarea>
+        <div class="row small"><span class="muted">Questions:</span><span id="presets" class="row" style="margin:0"></span></div>
+        <div class="row small">
+          <label class="muted" for="saved">Saved runs (replay uses no quota):</label>
+          <select id="saved" style="flex:1;min-width:220px"></select>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="live" title="Ask the real model; uses free-tier quota">Run live</button>
+        <label class="small muted" for="model">Model for live runs</label>
+        <input type="text" id="model" list="models" autocomplete="off">
+        <datalist id="models"><option value="gemini-3.1-flash-lite"><option value="gemini-3.8-flash"></datalist>
+        <span class="small muted" id="live-note"></span>
+      </div>
+    </div>
+    <div id="notice"></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h2><span class="tag">Graph</span> LangGraph topology &amp; execution
+        <span class="controls">
+          <button class="btn icon" id="c-first" aria-label="First step">⏮</button>
+          <button class="btn icon" id="c-prev" aria-label="Previous step">◀</button>
+          <button class="btn icon" id="c-play" aria-label="Play">▶</button>
+          <button class="btn icon" id="c-next" aria-label="Next step">▶|</button>
+          <button class="btn icon" id="c-last" aria-label="Last step">⏭</button>
+          <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+          <span class="stepno" id="stepno">Step 0 / 0</span>
+        </span>
+      </h2>
+      <div id="topo"></div>
+      <div class="caption" id="caption"><strong>Pick a saved run or ask a question.</strong><span class="muted small">Arrow keys step through; space plays.</span></div>
+    </section>
+
+    <section class="panel">
+      <h2><span class="tag">Inspector</span> State &amp; data
+        <span class="tabs" role="tablist">
+          <button class="tab on" data-tab="io">Node I/O</button>
+          <button class="tab" data-tab="state">AgentState</button>
+          <button class="tab" data-tab="timeline">Timeline</button>
+          <button class="tab" data-tab="tools">Tools</button>
+        </span>
+      </h2>
+      <div id="inspector" class="scroll"></div>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2><span class="tag">Data</span> What the tool touched in the graph</h2>
+      <div id="gview"><p class="muted">The graph appears once a tool runs on it.</p></div>
+    </section>
+    <section class="panel">
+      <h2><span class="tag">Answer</span> Final output from the agent</h2>
+      <p class="label">Question</p>
+      <p id="a-question" class="muted">—</p>
+      <p class="label">Answer</p>
+      <p id="answer" class="answer pending">—</p>
+      <p class="label" style="margin-top:14px">Run summary</p>
+      <div id="summary" class="small muted">—</div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const SVGNS = "http://www.w3.org/2000/svg";
+let INFO = null, TRACES = [], STEPS = [], cur = -1, timer = null, tab = "io", current = null;
+const graphCache = new Map(), layoutCache = new Map();
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function status(text, kind) { $("#b-status").textContent = text; $("#b-dot").className = "dot " + (kind || ""); }
+function notice(html, err) { $("#notice").innerHTML = html ? `<div class="notice ${err ? "err" : ""}">${html}</div>` : ""; }
+
+// ------------------------------------------------------------------ trace -> steps
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");  // the bits of Markdown models use
+function textOf(c) { return Array.isArray(c) ? c.map(p => typeof p === "string" ? p : (p.text || "")).join("") : (c || ""); }
+
+function buildSteps(events) {
+  const steps = [], msgs = [];
+  const snap = () => msgs.map(m => ({...m}));
+  for (const e of events) {
+    if (e.type === "question") {
+      msgs.push({role: "system", content: "System prompt: answer only from tool results, look up node ids first, chain on result_graph_id, say so when no tool fits. Lists the 5 graphs. (Full text in the Tools tab.)"});
+      msgs.push({role: "human", content: e.text});
+      steps.push({kind: "start", node: "start", title: "Question received", sub: "START → agent", input: {question: e.text},
+                  output: {messages: ["SystemMessage", "HumanMessage"]}, state: snap(), time: e.time});
+    } else if (e.type === "llm_call") {
+      const r = e.response || {}, text = textOf(r.content).trim();
+      const calls = (r.tool_calls || []).map(c => ({name: c.name, args: c.args}));
+      const sent = snap();
+      msgs.push({role: "ai", content: text, tool_calls: calls});
+      const u = r.usage_metadata || {};
+      steps.push({kind: "agent", node: "agent", title: "Agent: LLM decides",
+                  sub: calls.length ? `asks for ${calls.map(c => c.name).join(", ")}` : "writes the final answer",
+                  input: {model: e.model, messages_in_state: sent.length, newest_message: sent[sent.length - 1]},
+                  output: {content: text || "(no text: tool calls only)", tool_calls: calls},
+                  extra: u.total_tokens ? `${u.input_tokens} tokens in, ${u.output_tokens} out` : "",
+                  state: snap(), time: e.time});
+      steps.push({kind: "cond", node: "cond", title: "should_continue",
+                  sub: calls.length ? `last message has ${calls.length} tool call${calls.length > 1 ? "s" : ""} → tools` : "no tool calls → END",
+                  input: {last_message_tool_calls: calls.map(c => c.name)}, output: {route: calls.length ? "tools" : "__end__"},
+                  state: snap(), time: e.time});
+    } else if (e.type === "tool_call") {
+      const out = e.output || {};
+      msgs.push({role: "tool", name: e.name, content: out});
+      steps.push({kind: "tool", node: "tool:" + e.name, name: e.name, title: "Tool: " + e.name,
+                  sub: out.summary || out.error || "", input: e.arguments || {}, output: out,
+                  failed: out.status === "error", repeat: !!out.note, state: snap(), time: e.time});
+    } else if (e.type === "error") {
+      steps.push({kind: "error", node: "agent", title: "Error", sub: e.message, input: {}, output: {error: e.message},
+                  failed: true, state: snap(), time: e.time});
+    } else if (e.type === "final_answer") {
+      steps.push({kind: "end", node: "end", title: "Final answer", sub: e.text, input: {}, output: {final_answer: e.text},
+                  answer: e.text, state: snap(), time: e.time});
+    }
+  }
+  return steps;
+}
+
+function edgeFor(i) {
+  const s = STEPS[i], p = STEPS[i - 1];
+  if (!s || !p) return null;
+  let from = p.node, to = s.node;
+  if (p.kind === "tool" && s.kind === "tool") from = "cond";      // several calls in one batch all leave should_continue
+  if (from === to) return null;
+  return from + ">" + to;
+}
+
+// ------------------------------------------------------------------ topology
+function svgEl(tag, attrs, parent) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
+function drawTopology() {
+  const tools = INFO.tools.map(t => t.name), T = tools.length, gap = 48, top = 62;
+  const ys = tools.map((_, i) => top + i * gap);
+  const mid = (ys[0] + ys[T - 1]) / 2, H = ys[T - 1] + 120, W = 800;
+  const endY = H - 34;
+  const svg = svgEl("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "LangGraph state graph"});
+  const defs = svgEl("defs", {}, svg);
+  const mk = svgEl("marker", {id: "arr", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse"}, defs);
+  svgEl("path", {d: "M0,0 L10,5 L0,10 z", fill: "var(--muted)"}, mk);
+  const edges = svgEl("g", {}, svg), nodes = svgEl("g", {}, svg);
+  const edge = (id, d, back, label, lx, ly) => {
+    svgEl("path", {d, class: "tedge" + (back ? " back" : ""), "data-edge": id, "marker-end": "url(#arr)"}, edges);
+    if (label) { const t = svgEl("text", {x: lx, y: ly, class: "elabel", "text-anchor": "middle"}, edges); t.textContent = label; }
+  };
+  edge("start>agent", `M84 ${mid} L158 ${mid}`, false, "messages", 121, mid - 8);
+  edge("agent>cond", `M282 ${mid} L362 ${mid}`, false, "tool_calls?", 322, mid - 8);
+  edge("cond>end", `M400 ${mid + 36} L400 ${endY - 24}`, false, "no tool calls", 444, (mid + endY) / 2);
+  tools.forEach((name, i) => {
+    const y = ys[i];
+    edge("cond>tool:" + name, `M436 ${mid} C 500 ${mid}, 500 ${y}, 556 ${y}`);
+    edge("tool:" + name + ">agent", `M744 ${y} C 788 ${y}, 788 ${22}, 700 ${22} L 236 22 Q 220 22 220 ${mid - 34}`, true);
+  });
+  const lbl = svgEl("text", {x: 470, y: 16, class: "elabel", "text-anchor": "middle"}, edges);
+  lbl.textContent = "ToolMessage(result) → back to agent";
+
+  const node = (id, cls, build, title) => {
+    const g = svgEl("g", {class: "tnode " + cls, "data-node": id}, nodes);
+    if (title) svgEl("title", {}, g).textContent = title;
+    build(g); return g;
+  };
+  const text = (g, x, y, s, cls) => { const t = svgEl("text", {x, y, class: cls || ""}, g); t.textContent = s; return t; };
+  node("start", "start", g => { svgEl("circle", {cx: 60, cy: mid, r: 24}, g); text(g, 60, mid, "START"); });
+  node("agent", "agent", g => { svgEl("rect", {x: 160, y: mid - 32, width: 120, height: 64, rx: 10}, g);
+    text(g, 220, mid - 9, "agent"); text(g, 220, mid + 8, "LLM reasoning", "sub");
+    text(g, 220, mid + 21, INFO.model.length > 22 ? INFO.model.slice(0, 21) + "…" : INFO.model, "sub").setAttribute("id", "topo-model"); });
+  node("cond", "cond", g => { svgEl("polygon", {points: `400,${mid - 36} 436,${mid} 400,${mid + 36} 364,${mid}`}, g);
+    text(g, 400, mid - 5, "should", "sub"); text(g, 400, mid + 7, "continue?", "sub"); });
+  node("end", "end", g => { svgEl("circle", {cx: 400, cy: endY, r: 24}, g); text(g, 400, endY, "END"); });
+  tools.forEach((name, i) => {
+    const y = ys[i], desc = INFO.tools[i].description;
+    node("tool:" + name, "tool", g => {
+      svgEl("rect", {x: 558, y: y - 18, width: 186, height: 36, rx: 8}, g);
+      text(g, 651, y, name.length > 26 ? name.slice(0, 25) + "…" : name);
+      const c = svgEl("text", {x: 736, y: y - 10, class: "count", "text-anchor": "end"}, g); c.dataset.count = name;
+    }, name + ": " + desc);
+  });
+  $("#topo").replaceChildren(svg);
+}
+
+function paintTopology() {
+  const visits = {}, seen = new Set();
+  for (let i = 0; i <= cur; i++) { const s = STEPS[i]; seen.add(s.node); if (s.kind === "tool") visits[s.name] = (visits[s.name] || 0) + 1; }
+  const usedInRun = new Set(STEPS.map(s => s.node));
+  document.querySelectorAll(".tnode").forEach(g => {
+    const id = g.dataset.node, s = STEPS[cur];
+    g.classList.toggle("active", !!s && s.node === id);
+    g.classList.toggle("visited", seen.has(id));
+    g.classList.toggle("errored", !!s && s.node === id && !!s.failed);
+    g.classList.toggle("unused", STEPS.length > 0 && id.startsWith("tool:") && !usedInRun.has(id));
+  });
+  document.querySelectorAll("[data-count]").forEach(t => { const n = visits[t.dataset.count]; t.textContent = n ? "×" + n : ""; });
+  const active = edgeFor(cur);
+  document.querySelectorAll(".tedge").forEach(p => p.classList.toggle("active", p.dataset.edge === active));
+}
+
+// ------------------------------------------------------------------ inspector
+function jsonHTML(v) {
+  const s = esc(JSON.stringify(v, null, 2) ?? "null");
+  return s.replace(/(&quot;(?:[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/g,
+    (m, str, colon, kw, num) => str ? `<span class="${colon ? "k" : "s"}">${str}</span>${colon || ""}` : kw ? `<span class="b">${kw}</span>` : `<span class="n">${num}</span>`);
+}
+
+function renderInspector() {
+  const s = STEPS[cur], box = $("#inspector");
+  if (tab === "tools") {
+    const skipped = Object.entries(INFO.skipped);
+    box.innerHTML = `<p class="small muted">The agent can call these ${INFO.tools.length} tools. Each is a folder with <code>tool.json</code> (what the LLM sees) and <code>tool.py</code> (what runs), wrapped as a LangChain StructuredTool on one shared GraphStore.</p>
+      <table><tr><th>Tool</th><th>What the LLM is told</th></tr>${INFO.tools.map(t => `<tr><td><code>${esc(t.name)}</code><div class="small muted">${esc(t.folder)}</div></td><td class="small">${esc(t.description)}</td></tr>`).join("")}</table>
+      ${skipped.length ? `<p class="small muted">Skipped duplicates: ${skipped.map(([n, f]) => `${esc(n)} (${f.map(esc).join(", ")})`).join("; ")}</p>` : ""}
+      <p class="label" style="margin-top:12px">System prompt</p><pre class="json">${esc(INFO.system_prompt)}</pre>`;
+    return;
+  }
+  if (!s) { box.innerHTML = `<p class="muted">No run loaded yet.</p>`; return; }
+  if (tab === "io") {
+    const extra = [s.extra, s.time && STEPS[0] ? `t = ${(s.time - STEPS[0].time).toFixed(2)} s` : ""].filter(Boolean).join(" · ");
+    box.innerHTML = `<div class="caption" style="margin:0 0 12px"><strong class="${s.failed ? "ttl err" : ""}">${esc(s.title)}</strong><span class="small muted">${esc(s.sub)}</span>${extra ? `<div class="small muted">${esc(extra)}</div>` : ""}</div>
+      <p class="label">Input to active node</p><pre class="json">${jsonHTML(s.input)}</pre>
+      <p class="label">Output produced</p><pre class="json">${jsonHTML(s.output)}</pre>`;
+  } else if (tab === "state") {
+    box.innerHTML = `<p class="small muted">AgentState is one list, <code>messages</code>, shared by every node. Each node appends to it (<code>add_messages</code>); the LLM reads all of it on every call.</p>` +
+      s.state.map((m, i) => `<div class="msg ${m.role} ${i === s.state.length - 1 ? "latest" : ""}"><span class="role">${i + 1}. ${m.role}${m.name ? " · " + esc(m.name) : ""}</span><pre>${
+        m.role === "tool" ? jsonHTML(m.content) : m.role === "ai" ? esc(m.content || "") + (m.tool_calls && m.tool_calls.length ? (m.content ? "\n" : "") + "tool_calls: " + jsonHTML(m.tool_calls) : "") : esc(m.content)}</pre></div>`).join("");
+  } else {
+    box.innerHTML = `<ol class="timeline">${STEPS.map((t, i) => `<li data-i="${i}" class="${i === cur ? "on" : ""} ${i > cur ? "future" : ""}"><span class="num">${i + 1}</span><div><div class="ttl ${t.failed ? "err" : ""}">${esc(t.title)}${t.repeat ? " (repeat)" : ""}</div><div class="sub2">${esc(t.sub)}</div></div></li>`).join("")}</ol>`;
+    box.querySelectorAll("li").forEach(li => li.onclick = () => go(+li.dataset.i));
+    box.querySelector("li.on")?.scrollIntoView({block: "nearest"});
+  }
+}
+
+// ------------------------------------------------------------------ data graph
+function touched(step) {
+  const args = step.input || {}, out = step.output || {}, r = out.result;
+  const ids = new Set(), ends = new Set(), path = [], cut = [];
+  for (const k of ["node", "source", "target", "sink", "node_id"]) if (typeof args[k] === "string") ends.add(args[k]);
+  (function walk(v) {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") { if (typeof v.id === "string") ids.add(v.id); Object.values(v).forEach(walk); }
+  })(r);
+  if (r && Array.isArray(r.path)) for (let i = 1; i < r.path.length; i++) path.push([r.path[i - 1].id, r.path[i].id]);
+  if (r && Array.isArray(r.cut_edges)) r.cut_edges.forEach(e => e.source && e.target && cut.push([e.source.id, e.target.id]));
+  ends.forEach(i => ids.add(i));
+  return {graphId: args.graph_id, ids, ends, path, cut};
+}
+
+function layout(g) {
+  const key = g.graph_id + "|" + g.nodes.map(n => n.id).join(",");
+  if (layoutCache.has(key)) return layoutCache.get(key);
+  const n = g.nodes.length, idx = new Map(g.nodes.map((v, i) => [v.id, i]));
+  const P = g.nodes.map((_, i) => ({x: Math.cos(2 * Math.PI * i / n) * 200 + (i % 7), y: Math.sin(2 * Math.PI * i / n) * 200 + (i % 5)}));
+  const E = g.edges.map(e => [idx.get(e.source), idx.get(e.target)]).filter(([a, b]) => a !== undefined && b !== undefined && a !== b);
+  const k = Math.sqrt(400 * 400 / Math.max(n, 1)), deg = new Array(n).fill(0);
+  for (const [a, b] of E) { deg[a]++; deg[b]++; }
+  for (let it = 0; it < 320; it++) {
+    const D = P.map(() => ({x: 0, y: 0})), t = 18 * (1 - it / 320) + 0.5;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      if (!deg[i] || !deg[j]) continue;  // lone nodes are placed after the loop
+      let dx = P[i].x - P[j].x, dy = P[i].y - P[j].y, d = Math.hypot(dx, dy) || 0.01;
+      const f = k * k / d; dx /= d; dy /= d;
+      D[i].x += dx * f; D[i].y += dy * f; D[j].x -= dx * f; D[j].y -= dy * f;
+    }
+    for (const [a, b] of E) {
+      let dx = P[a].x - P[b].x, dy = P[a].y - P[b].y, d = Math.hypot(dx, dy) || 0.01;
+      const f = d * d / k; dx /= d; dy /= d;
+      D[a].x -= dx * f; D[a].y -= dy * f; D[b].x += dx * f; D[b].y += dy * f;
+    }
+    for (let i = 0; i < n; i++) {
+      D[i].x -= P[i].x * 0.02; D[i].y -= P[i].y * 0.02;  // gentle pull to the centre keeps loose parts close
+      const d = Math.hypot(D[i].x, D[i].y) || 1, m = Math.min(d, t);
+      P[i].x += D[i].x / d * m; P[i].y += D[i].y / d * m;
+    }
+  }
+  // Nodes with no drawn edge (e.g. an airport only reachable through airports not drawn) go in a column on the left.
+  const linked = P.filter((_, i) => deg[i]), lone = P.map((_, i) => i).filter(i => !deg[i]);
+  if (lone.length) {
+    const lx = linked.length ? Math.min(...linked.map(p => p.x)) - k : 0;
+    const ly = linked.length ? linked.reduce((s, p) => s + p.y, 0) / linked.length : 0;
+    lone.forEach((i, j) => { P[i].x = lx; P[i].y = ly + (j - (lone.length - 1) / 2) * k * 0.5; });
+  }
+  const xs = P.map(p => p.x), ys = P.map(p => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const W = 760, H = 440, pad = 34, padR = 120;  // room on the right for labels
+  const sc = Math.min((W - pad - padR) / ((x1 - x0) || 1), (H - 2 * pad) / ((y1 - y0) || 1), 3);  // same scale both ways
+  const ox = pad + (W - pad - padR - (x1 - x0) * sc) / 2, oy = pad + (H - 2 * pad - (y1 - y0) * sc) / 2;
+  const pos = new Map(g.nodes.map((v, i) => [v.id, {x: ox + (P[i].x - x0) * sc, y: oy + (P[i].y - y0) * sc}]));
+  layoutCache.set(key, pos);
+  return pos;
+}
+
+async function renderGraph() {
+  let s = null;
+  for (let i = cur; i >= 0; i--) if (STEPS[i].kind === "tool" && (STEPS[i].input || {}).graph_id) { s = STEPS[i]; break; }
+  const box = $("#gview");
+  if (!s) { box.innerHTML = `<p class="muted">The graph appears once a tool runs on it.</p>`; return; }
+  const t = touched(s), base = t.graphId.split("~")[0];
+  const focus = [...t.ids].sort();
+  const key = base + "|" + focus.join(",");
+  let g = graphCache.get(base) || graphCache.get(key);
+  if (!g) {
+    try { g = await api(`/api/graph?graph_id=${encodeURIComponent(base)}&focus=${encodeURIComponent(focus.join(","))}`); }
+    catch (e) { box.innerHTML = `<p class="muted">Cannot draw graph <code>${esc(base)}</code>: ${esc(e.message)}</p>`; return; }
+    graphCache.set(g.whole ? base : key, g);
+  }
+  if (STEPS[cur] !== current) return;  // the user moved on while we were fetching
+  const pos = layout(g);
+  const W = 760, H = 440, svg = svgEl("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Graph " + base});
+  const defs = svgEl("defs", {}, svg);
+  for (const [id, col] of [["ga", "var(--node)"], ["gp", "var(--path)"], ["gc", "var(--cut)"]]) {
+    const m = svgEl("marker", {id, viewBox: "0 0 10 10", refX: 16, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto"}, defs);
+    svgEl("path", {d: "M0,0 L10,5 L0,10 z", fill: col}, m);
+  }
+  const pk = (a, b) => g.directed ? a + ">" + b : [a, b].sort().join("~");
+  const pathSet = new Set(t.path.map(([a, b]) => pk(a, b))), cutSet = new Set(t.cut.map(([a, b]) => pk(a, b)));
+  const eg = svgEl("g", {}, svg), ng = svgEl("g", {}, svg), lg = svgEl("g", {}, svg);
+  const few = g.nodes.length <= 40;
+  const drawEdge = (e, cls, marker) => {
+    const a = pos.get(e.source), b = pos.get(e.target);
+    if (!a || !b) return;
+    const l = svgEl("line", {x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "gedge " + cls}, eg);
+    if (marker) l.setAttribute("marker-end", `url(#${marker})`);
+    svgEl("title", {}, l).textContent = `${e.source} → ${e.target}${g.weighted ? "  weight " + e.weight : ""}`;
+  };
+  const special = [];
+  for (const e of g.edges) {
+    const k = pk(e.source, e.target);
+    if (pathSet.has(k) || cutSet.has(k)) { special.push([e, pathSet.has(k) ? "path" : "cut"]); continue; }
+    const near = t.ids.has(e.source) && t.ids.has(e.target);
+    drawEdge(e, near ? "near" : "", g.directed && few ? "ga" : null);
+  }
+  for (const [e, cls] of special) drawEdge(e, cls, g.directed ? (cls === "path" ? "gp" : "gc") : null);
+  for (const v of g.nodes) {
+    const p = pos.get(v.id), isEnd = t.ends.has(v.id), on = t.ids.has(v.id);
+    const c = svgEl("circle", {cx: p.x, cy: p.y, r: isEnd ? 8 : on ? 6 : 4.5, class: "gnode" + (isEnd ? " end" : on ? " touched" : "")}, ng);
+    svgEl("title", {}, c).textContent = `${v.id}: ${v.label}`;
+    if (isEnd || (on && t.ids.size <= 30) || few) {
+      const tx = svgEl("text", {x: p.x + 9, y: p.y + 3.5, class: "glabel" + (on || isEnd ? "" : " dim")}, lg);
+      const name = v.label && v.label !== v.id ? v.label : v.id;
+      tx.textContent = (on || isEnd) ? (name.length > 22 ? name.slice(0, 21) + "…" : name) : v.id;
+    }
+  }
+  const sub = t.graphId !== base ? ` It ran on subgraph <code>${esc(t.graphId)}</code>, drawn here on its parent.` : "";
+  const scope = g.whole ? `${g.total_nodes} nodes, all drawn.` : `${g.total_nodes} nodes: too many to draw, so only the ${g.nodes.length === 1 ? "1 node" : g.nodes.length + " nodes"} this tool returned${g.nodes.length > 1 ? " and the edges between them" : ""}.`;
+  box.replaceChildren(svg);
+  box.insertAdjacentHTML("beforeend", `<div class="legend">
+    <span><i style="background:var(--path)"></i>argument nodes</span><span><i style="background:var(--tool)"></i>in the tool's result (${t.ids.size})</span>
+    ${t.path.length ? `<span><i class="line" style="background:var(--path)"></i>path</span>` : ""}
+    ${t.cut.length ? `<span><i class="line" style="background:var(--cut)"></i>min-cut edges listed</span>` : ""}</div>
+    <p class="small muted" style="margin:6px 0 0"><b>${esc(s.title)}</b> on <code>${esc(base)}</code>: ${scope}${sub}</p>`);
+}
+
+// ------------------------------------------------------------------ playback
+function go(i) {
+  if (!STEPS.length) return;
+  cur = Math.max(0, Math.min(STEPS.length - 1, i));
+  current = STEPS[cur];
+  const s = STEPS[cur];
+  $("#stepno").textContent = `Step ${cur + 1} / ${STEPS.length}`;
+  $("#caption").innerHTML = `<strong class="${s.failed ? "ttl err" : ""}">${esc(s.title)}${s.repeat ? " (repeated call: earlier result returned)" : ""}</strong><span class="small muted">${esc(s.sub)}</span>`;
+  const end = STEPS.find(x => x.kind === "end");
+  const reached = end && STEPS.indexOf(end) <= cur;
+  $("#answer").className = "answer" + (reached ? "" : " pending");
+  if (reached) $("#answer").innerHTML = md(end.answer);
+  else $("#answer").textContent = end ?`Appears at step ${STEPS.indexOf(end) + 1}. Press ▶ or ⏭.` : "This run has no final answer.";
+  paintTopology(); renderInspector(); renderGraph();
+  if (cur === STEPS.length - 1) stop();
+}
+function play() {
+  if (!STEPS.length) return;
+  if (cur >= STEPS.length - 1) go(0);
+  $("#c-play").textContent = "⏸"; $("#c-play").setAttribute("aria-label", "Pause");
+  clearInterval(timer);
+  timer = setInterval(() => cur < STEPS.length - 1 ? go(cur + 1) : stop(), 1100 / +$("#speed").value);
+}
+function stop() { clearInterval(timer); timer = null; $("#c-play").textContent = "▶"; $("#c-play").setAttribute("aria-label", "Play"); }
+
+function load(events, label) {
+  stop();
+  STEPS = buildSteps(events);
+  const q = STEPS.find(s => s.kind === "start");
+  $("#a-question").textContent = q ? q.input.question : "—";
+  if (q) $("#q").value = q.input.question;
+  const llm = STEPS.filter(s => s.kind === "agent"), tools = STEPS.filter(s => s.kind === "tool");
+  const errors = STEPS.filter(s => s.kind === "error"), model = (llm[0] && llm[0].input.model) || "";
+  if (model) $("#topo-model").textContent = model.length > 22 ? model.slice(0, 21) + "…" : model;
+  const secs = STEPS.length > 1 ? (STEPS[STEPS.length - 1].time - STEPS[0].time).toFixed(1) : "0";
+  $("#summary").innerHTML = `${esc(label)}<br>${llm.length} LLM call${llm.length === 1 ? "" : "s"} (${llm.length} of the free tier's 20 per day) · ${tools.length} tool call${tools.length === 1 ? "" : "s"}: ${tools.map(t => `<code>${esc(t.name)}</code>`).join(" → ") || "none"} · ${secs} s${errors.length ? ` · <span style="color:var(--err)">${errors.length} error</span>` : ""}`;
+  status(errors.length ? "Ended with an error" : "Loaded", errors.length ? "err" : "ok");
+  go(0);
+}
+
+async function loadTrace(path) {
+  if (!path) return;
+  try {
+    const t = TRACES.find(x => x.path === path);
+    const events = await api("/api/trace?path=" + encodeURIComponent(path));
+    load(events, `Replay of traces/${path}${t && t.model ? " (" + t.model + ")" : ""}`);
+    $("#saved").value = path;
+    const err = events.find(e => e.type === "error");
+    notice(err ? "This saved run failed. " + explainError(err.message, err.model || (t && t.model) || "the model") : "", !!err);
+  } catch (e) { notice("Could not load that trace: " + esc(e.message), true); }
+}
+
+async function refreshTraces(select) {
+  TRACES = await api("/api/traces");
+  $("#saved").innerHTML = `<option value="">— choose a saved run —</option>` + TRACES.map(t =>
+    `<option value="${esc(t.path)}">${esc(t.path)} · ${t.tool_calls} tools${t.errors ? " · error" : ""} · ${esc(t.question.slice(0, 70))}</option>`).join("");
+  if (select) $("#saved").value = select;
+  renderPresets();
+}
+
+function bestTrace(question) {   // a saved run of this question that reached an answer, newest first
+  return TRACES.find(t => t.question === question && t.answer && !t.answer.startsWith("ERROR") && !t.errors) ||
+         TRACES.find(t => t.question === question);
+}
+
+function renderPresets() {
+  $("#presets").innerHTML = INFO.questions.map((q, i) => {
+    const t = bestTrace(q);
+    return `<button class="chip" data-i="${i}" title="${esc(q)}">Q${i + 1}${t ? " <b>▶ saved</b>" : ""} · ${esc(q.length > 46 ? q.slice(0, 45) + "…" : q)}</button>`;
+  }).join("");
+  $("#presets").querySelectorAll(".chip").forEach(b => b.onclick = () => {
+    const q = INFO.questions[+b.dataset.i], t = bestTrace(q);
+    $("#q").value = q;
+    if (t) loadTrace(t.path); else notice(`No saved run for this question yet. Press <b>Run live</b> to ask ${esc($("#model").value)}.`);
+  });
+}
+
+function explainError(msg, model) {
+  const other = model === "gemini-3.1-flash-lite" ? "gemini-3.8-flash" : "gemini-3.1-flash-lite";
+  const m = `<b>${esc(model)}</b>`;
+  if (/\b503\b|UNAVAILABLE|high demand/i.test(msg))
+    return `${m} is overloaded right now (error 503). This is on Google's side, not your code, and it usually passes within minutes. Wait a bit and press <b>Run live</b> again, or switch the model to <code>${other}</code>. Saved runs still replay.`;
+  if (/\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+    const w = msg.match(/retry in (\d+h)?(\d+m)?/), wait = w && (w[1] || "") + (w[2] || "");
+    return `${m} has used up its free daily quota (error 429)${wait ? `; it resets in about ${esc(wait)}` : ""}. Switch the model to <code>${other}</code> (each model has its own quota), or try again tomorrow.`;
+  }
+  if (/\b504\b|DEADLINE|timed? ?out/i.test(msg))
+    return `${m} took too long to answer (error 504). It is busy; try again in a minute, or switch to <code>${other}</code>.`;
+  if (/API key|PERMISSION|401|403/i.test(msg))
+    return `The API key was refused. Check <code>LLM_API_KEY</code> in <code>.env</code>.`;
+  return `The run stopped with an error: ${esc(msg.slice(0, 300))}`;
+}
+
+async function runLive() {
+  const question = $("#q").value.trim(), model = $("#model").value.trim();
+  if (!question) { notice("Type a question first.", true); return; }
+  if (!confirm(`Ask ${model} for real?\n\nEach LLM call uses one of the model's 20 free requests per day (a question usually takes 3 to 6). Saved runs replay for free.`)) return;
+  stop(); $("#live").disabled = true; status("Running live…", "busy");
+  notice(`<span class="spin"></span>Asking <b>${esc(model)}</b>. This takes a few seconds per step; the replay starts when it finishes.`);
+  try {
+    const r = await api("/api/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question, model})});
+    await refreshTraces(r.path);
+    load(r.events, `Live run saved to traces/${r.path}`);
+    const err = r.events.find(e => e.type === "error");
+    notice(err ? explainError(err.message, r.model || model) : "", !!err);
+    play();
+  } catch (e) { status("Error", "err"); notice("Live run failed: " + esc(e.message), true); }
+  finally { $("#live").disabled = !INFO.live_available; }
+}
+
+// ------------------------------------------------------------------ start
+async function init() {
+  try { INFO = await api("/api/info"); } catch (e) { status("Server not reachable", "err"); notice("Start it with <code>.venv/bin/python server.py</code>.", true); return; }
+  $("#b-model").textContent = INFO.model;
+  $("#b-tools").textContent = INFO.tools.length + " tools loaded";
+  $("#model").value = INFO.model;
+  $("#live").disabled = !INFO.live_available;
+  $("#live-note").textContent = INFO.live_available ? "Uses free-tier quota." : "No API key in .env, so replays only.";
+  drawTopology(); renderInspector();
+  await refreshTraces();
+  status("Ready", "ok");
+  const first = bestTrace(INFO.questions[0]) || TRACES[0];
+  if (first) loadTrace(first.path);
+}
+$("#saved").onchange = e => loadTrace(e.target.value);
+$("#live").onclick = runLive;
+$("#c-first").onclick = () => { stop(); go(0); };
+$("#c-prev").onclick = () => { stop(); go(cur - 1); };
+$("#c-next").onclick = () => { stop(); go(cur + 1); };
+$("#c-last").onclick = () => { stop(); go(STEPS.length - 1); };
+$("#c-play").onclick = () => timer ? stop() : play();
+$("#speed").onchange = () => { if (timer) play(); };
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab; document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === b)); renderInspector();
+});
+document.addEventListener("keydown", e => {
+  if (["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement.tagName)) return;
+  if (e.key === "ArrowRight") { stop(); go(cur + 1); }
+  else if (e.key === "ArrowLeft") { stop(); go(cur - 1); }
+  else if (e.key === " ") { e.preventDefault(); timer ? stop() : play(); }
+});
+init();
+</script>
+</body>
+</html>
